@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pipe Screensaver</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+        }
+
+        #dvd-text {
+            position: absolute;
+            font-size: 4rem;
+            font-weight: bold;
+            white-space: nowrap;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+            font-family: 'Arial Black', sans-serif;
+            letter-spacing: 2px;
+        }
+
+        #back-button {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            padding: 10px 20px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border: 2px solid white;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            z-index: 100;
+            transition: background 0.3s;
+        }
+
+        #back-button:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <button id="back-button" onclick="window.location.href='index.html'">← Back</button>
+    <canvas id="canvas"></canvas>
+    <div id="dvd-text">Hello World</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const dvdText = document.getElementById('dvd-text');
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // Pipe screensaver variables
+        let pipes = [];
+        let gridSize = 30;
+        let directions = [
+            { dx: 1, dy: 0 }, // right
+            { dx: -1, dy: 0 }, // left
+            { dx: 0, dy: 1 }, // down
+            { dx: 0, dy: -1 } // up
+        ];
+
+        class Pipe {
+            constructor(startX, startY) {
+                this.x = startX;
+                this.y = startY;
+                this.direction = directions[Math.floor(Math.random() * 4)];
+                this.length = 0;
+                this.maxLength = Math.floor(Math.random() * 20) + 15;
+            }
+
+            update() {
+                if (this.length < this.maxLength) {
+                    this.x += this.direction.dx;
+                    this.y += this.direction.dy;
+                    this.length++;
+
+                    // Random direction change
+                    if (Math.random() < 0.15) {
+                        this.direction = directions[Math.floor(Math.random() * 4)];
+                    }
+
+                    // Boundary wrapping
+                    if (this.x < 0) this.x = canvas.width / gridSize;
+                    if (this.x > canvas.width / gridSize) this.x = 0;
+                    if (this.y < 0) this.y = canvas.height / gridSize;
+                    if (this.y > canvas.height / gridSize) this.y = 0;
+
+                    return true;
+                }
+                return false;
+            }
+
+            draw() {
+                ctx.strokeStyle = `hsl(${Math.random() * 60 + 180}, 100%, 50%)`;
+                ctx.lineWidth = 2;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                ctx.beginPath();
+                ctx.arc(this.x * gridSize, this.y * gridSize, 5, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
+        function initPipes() {
+            pipes = [];
+            for (let i = 0; i < 5; i++) {
+                pipes.push(new Pipe(
+                    Math.floor(Math.random() * (canvas.width / gridSize)),
+                    Math.floor(Math.random() * (canvas.height / gridSize))
+                ));
+            }
+        }
+
+        // DVD text animation
+        let dvdX = Math.random() * (canvas.width - 200);
+        let dvdY = Math.random() * (canvas.height - 100);
+        let dvdVelX = (Math.random() - 0.5) * 5;
+        let dvdVelY = (Math.random() - 0.5) * 5;
+        let dvdColors = [
+            '#FF0000', '#00FF00', '#0000FF', '#FFFF00',
+            '#FF00FF', '#00FFFF', '#FF8800', '#FF0088'
+        ];
+        let colorIndex = 0;
+
+        function updateDVDText() {
+            const textWidth = 280;
+            const textHeight = 60;
+
+            dvdX += dvdVelX;
+            dvdY += dvdVelY;
+
+            // Bounce off walls
+            if (dvdX <= 0 || dvdX + textWidth >= canvas.width) {
+                dvdVelX *= -1;
+                colorIndex = (colorIndex + 1) % dvdColors.length;
+            }
+            if (dvdY <= 0 || dvdY + textHeight >= canvas.height) {
+                dvdVelY *= -1;
+                colorIndex = (colorIndex + 1) % dvdColors.length;
+            }
+
+            // Ensure bounds
+            dvdX = Math.max(0, Math.min(dvdX, canvas.width - textWidth));
+            dvdY = Math.max(0, Math.min(dvdY, canvas.height - textHeight));
+
+            dvdText.style.left = dvdX + 'px';
+            dvdText.style.top = dvdY + 'px';
+            dvdText.style.color = dvdColors[colorIndex];
+        }
+
+        function drawPipes() {
+            // Clear with fade effect
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Update and draw pipes
+            pipes = pipes.filter(pipe => pipe.update());
+
+            // Add new pipes randomly
+            if (Math.random() < 0.3 && pipes.length < 8) {
+                pipes.push(new Pipe(
+                    Math.floor(Math.random() * (canvas.width / gridSize)),
+                    Math.floor(Math.random() * (canvas.height / gridSize))
+                ));
+            }
+
+            pipes.forEach(pipe => pipe.draw());
+        }
+
+        function animate() {
+            drawPipes();
+            updateDVDText();
+            requestAnimationFrame(animate);
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        initPipes();
+        animate();
+    </script>
+</body>
+</html>
