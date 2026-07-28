@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pipe Screensaver</title>
+    <title>3D Pipes Screensaver</title>
     <style>
         * {
             margin: 0;
@@ -67,88 +67,166 @@
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
 
-        // Pipe screensaver variables
+        // ---- Classic 3D Pipes screensaver ----
         let pipes = [];
-        let gridSize = 30;
-        let directions = [
-            { dx: 1, dy: 0 }, // right
-            { dx: -1, dy: 0 }, // left
-            { dx: 0, dy: 1 }, // down
-            { dx: 0, dy: -1 } // up
+        let gridSize = 40;
+        const pipeRadius = 13;
+        let frameCounter = 0;
+        const STEP_INTERVAL = 10; // grid steps happen every N frames -- slows the crawl to a classic pace
+        let screenFillThreshold = 0;
+        let filledCells = 0;
+
+        // Classic glossy pipe palette (chrome-ish saturated hues, like the Windows original)
+        const colors = [
+            '#c00000', '#00a000', '#0000c0', '#c0a000',
+            '#a000a0', '#00a0a0', '#c06000', '#6060c0'
         ];
 
+        const directions = [
+            { dx: 1, dy: 0 },  // right
+            { dx: -1, dy: 0 }, // left
+            { dx: 0, dy: 1 },  // down
+            { dx: 0, dy: -1 }  // up
+        ];
+
+        function adjustBrightness(hex, amount) {
+            const c = hex.replace('#', '');
+            const r = Math.max(0, Math.min(255, parseInt(c.substr(0, 2), 16) + amount));
+            const g = Math.max(0, Math.min(255, parseInt(c.substr(2, 2), 16) + amount));
+            const b = Math.max(0, Math.min(255, parseInt(c.substr(4, 2), 16) + amount));
+            return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+        }
+
+        function drawJoint(gx, gy, color) {
+            const screenX = gx * gridSize + gridSize / 2;
+            const screenY = gy * gridSize + gridSize / 2;
+
+            const gradient = ctx.createRadialGradient(
+                screenX - pipeRadius / 3, screenY - pipeRadius / 3, 1,
+                screenX, screenY, pipeRadius
+            );
+            gradient.addColorStop(0, adjustBrightness(color, 90));
+            gradient.addColorStop(0.5, color);
+            gradient.addColorStop(1, adjustBrightness(color, -60));
+
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(screenX, screenY, pipeRadius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawSegment(gx, gy, dx, dy, color) {
+            // Draws the straight pipe body connecting one grid cell to the next
+            const x1 = gx * gridSize + gridSize / 2;
+            const y1 = gy * gridSize + gridSize / 2;
+            const x2 = x1 + dx * gridSize;
+            const y2 = y1 + dy * gridSize;
+
+            const gradient = ctx.createLinearGradient(
+                x1 - pipeRadius * Math.abs(dy), y1 - pipeRadius * Math.abs(dx),
+                x1 + pipeRadius * Math.abs(dy), y1 + pipeRadius * Math.abs(dx)
+            );
+            gradient.addColorStop(0, adjustBrightness(color, -60));
+            gradient.addColorStop(0.4, adjustBrightness(color, 90));
+            gradient.addColorStop(0.6, color);
+            gradient.addColorStop(1, adjustBrightness(color, -60));
+
+            ctx.strokeStyle = gradient;
+            ctx.lineWidth = pipeRadius * 2;
+            ctx.lineCap = 'butt';
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+        }
+
         class Pipe {
-            constructor(startX, startY) {
-                this.x = startX;
-                this.y = startY;
-                this.direction = directions[Math.floor(Math.random() * 4)];
-                this.length = 0;
-                this.maxLength = Math.floor(Math.random() * 20) + 15;
+            constructor() {
+                const gridCols = Math.ceil(canvas.width / gridSize);
+                const gridRows = Math.ceil(canvas.height / gridSize);
+                this.x = Math.floor(Math.random() * gridCols);
+                this.y = Math.floor(Math.random() * gridRows);
+                this.direction = directions[Math.floor(Math.random() * directions.length)];
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.stepsTaken = 0;
+                this.maxSteps = Math.floor(Math.random() * 40) + 40;
+                this.stepsSinceTurn = 0;
+                this.turnEvery = Math.floor(Math.random() * 6) + 4;
             }
 
-            update() {
-                if (this.length < this.maxLength) {
-                    this.x += this.direction.dx;
-                    this.y += this.direction.dy;
-                    this.length++;
+            step() {
+                const gridCols = Math.ceil(canvas.width / gridSize);
+                const gridRows = Math.ceil(canvas.height / gridSize);
 
-                    // Random direction change
-                    if (Math.random() < 0.15) {
-                        this.direction = directions[Math.floor(Math.random() * 4)];
-                    }
+                drawJoint(this.x, this.y, this.color);
+                drawSegment(this.x, this.y, this.direction.dx, this.direction.dy, this.color);
+                filledCells++;
 
-                    // Boundary wrapping
-                    if (this.x < 0) this.x = canvas.width / gridSize;
-                    if (this.x > canvas.width / gridSize) this.x = 0;
-                    if (this.y < 0) this.y = canvas.height / gridSize;
-                    if (this.y > canvas.height / gridSize) this.y = 0;
+                this.x += this.direction.dx;
+                this.y += this.direction.dy;
 
-                    return true;
+                if (this.x < 0) this.x = gridCols - 1;
+                if (this.x >= gridCols) this.x = 0;
+                if (this.y < 0) this.y = gridRows - 1;
+                if (this.y >= gridRows) this.y = 0;
+
+                drawJoint(this.x, this.y, this.color);
+
+                this.stepsTaken++;
+                this.stepsSinceTurn++;
+
+                if (this.stepsSinceTurn >= this.turnEvery) {
+                    const options = directions.filter(d => !(d.dx === -this.direction.dx && d.dy === -this.direction.dy));
+                    this.direction = options[Math.floor(Math.random() * options.length)];
+                    this.stepsSinceTurn = 0;
+                    this.turnEvery = Math.floor(Math.random() * 6) + 4;
                 }
-                return false;
-            }
 
-            draw() {
-                ctx.strokeStyle = `hsl(${Math.random() * 60 + 180}, 100%, 50%)`;
-                ctx.lineWidth = 2;
-                ctx.lineCap = 'round';
-                ctx.lineJoin = 'round';
-
-                ctx.beginPath();
-                ctx.arc(this.x * gridSize, this.y * gridSize, 5, 0, Math.PI * 2);
-                ctx.stroke();
+                return this.stepsTaken < this.maxSteps;
             }
         }
 
-        function initPipes() {
+        function resetScreensaver() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
             pipes = [];
-            for (let i = 0; i < 5; i++) {
-                pipes.push(new Pipe(
-                    Math.floor(Math.random() * (canvas.width / gridSize)),
-                    Math.floor(Math.random() * (canvas.height / gridSize))
-                ));
+            filledCells = 0;
+            const gridCols = Math.ceil(canvas.width / gridSize);
+            const gridRows = Math.ceil(canvas.height / gridSize);
+            screenFillThreshold = gridCols * gridRows * (Math.random() * 0.2 + 0.5); // classic pipes fills a good chunk before wiping
+        }
+
+        function stepPipes() {
+            pipes = pipes.filter(pipe => pipe.step());
+
+            // Classic pipes keeps a small number of pipes crawling at once
+            if (pipes.length < 3) {
+                pipes.push(new Pipe());
+            }
+
+            if (filledCells > screenFillThreshold) {
+                resetScreensaver();
             }
         }
 
-        // DVD text animation
-        let dvdX = Math.random() * (canvas.width - 200);
+        // ---- DVD-style bouncing "Hello World" text ----
+        let dvdX = Math.random() * (canvas.width - 300);
         let dvdY = Math.random() * (canvas.height - 100);
-        let dvdVelX = (Math.random() - 0.5) * 5;
-        let dvdVelY = (Math.random() - 0.5) * 5;
-        let dvdColors = [
+        let dvdVelX = (Math.random() < 0.5 ? -1 : 1) * 1.2;
+        let dvdVelY = (Math.random() < 0.5 ? -1 : 1) * 1.2;
+        const dvdColors = [
             '#FF0000', '#00FF00', '#0000FF', '#FFFF00',
             '#FF00FF', '#00FFFF', '#FF8800', '#FF0088'
         ];
         let colorIndex = 0;
 
         function updateDVDText() {
-            const textWidth = 280;
-            const textHeight = 60;
+            const textWidth = dvdText.offsetWidth;
+            const textHeight = dvdText.offsetHeight;
 
             dvdX += dvdVelX;
             dvdY += dvdVelY;
 
-            // Bounce off walls
             if (dvdX <= 0 || dvdX + textWidth >= canvas.width) {
                 dvdVelX *= -1;
                 colorIndex = (colorIndex + 1) % dvdColors.length;
@@ -158,7 +236,6 @@
                 colorIndex = (colorIndex + 1) % dvdColors.length;
             }
 
-            // Ensure bounds
             dvdX = Math.max(0, Math.min(dvdX, canvas.width - textWidth));
             dvdY = Math.max(0, Math.min(dvdY, canvas.height - textHeight));
 
@@ -167,38 +244,24 @@
             dvdText.style.color = dvdColors[colorIndex];
         }
 
-        function drawPipes() {
-            // Clear with fade effect
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        function animate() {
+            frameCounter++;
 
-            // Update and draw pipes
-            pipes = pipes.filter(pipe => pipe.update());
-
-            // Add new pipes randomly
-            if (Math.random() < 0.3 && pipes.length < 8) {
-                pipes.push(new Pipe(
-                    Math.floor(Math.random() * (canvas.width / gridSize)),
-                    Math.floor(Math.random() * (canvas.height / gridSize))
-                ));
+            if (frameCounter % STEP_INTERVAL === 0) {
+                stepPipes();
             }
 
-            pipes.forEach(pipe => pipe.draw());
-        }
-
-        function animate() {
-            drawPipes();
             updateDVDText();
             requestAnimationFrame(animate);
         }
 
-        // Handle window resize
         window.addEventListener('resize', () => {
             canvas.width = window.innerWidth;
             canvas.height = window.innerHeight;
+            resetScreensaver();
         });
 
-        initPipes();
+        resetScreensaver();
         animate();
     </script>
 </body>
